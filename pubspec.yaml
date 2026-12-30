@@ -1,7 +1,7 @@
 name: shiyin_music
 description: "蜗牛音乐 - 支持 Android 5.1 的音乐播放器（Flutter，适配车机/平板/手机）"
 publish_to: 'none'
-version: 2.2.1+2002001
+version: 2.2.2+2002002
 
 environment:
   sdk: ^3.11.5

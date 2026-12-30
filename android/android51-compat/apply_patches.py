@@ -285,6 +285,25 @@ def main():
                             open(ncb_class_out, "rb").read())
     print("patched NotificationCompatBuilder in core AAR")
 
+    # 2b. androidx.core.view.ViewCompat：API 22 调用 View.getRootWindowInsets() 崩溃修复
+    # （Flutter TextInputPlugin.clearTextInputClient 在收起/清空搜索框输入时触发）
+    vc_cls_dir = os.path.join(out, "vc_asm")
+    os.makedirs(vc_cls_dir, exist_ok=True)
+    subprocess.run([args.javac, "-encoding", "UTF-8", "-cp", asm_jar + ";" + asm_tree_jar,
+                    "-d", vc_cls_dir, os.path.join(here, "PatchViewCompat.java")], check=True)
+    vc_in_jar = os.path.join(out, "core_for_vc_classes.jar")
+    with zipfile.ZipFile(core_aar) as zf:
+        open(vc_in_jar, "wb").write(zf.read("classes.jar"))
+    vc_out_dir = os.path.join(vc_cls_dir, "out")
+    os.makedirs(vc_out_dir, exist_ok=True)
+    subprocess.run([java_exe, "-cp", vc_cls_dir + ";" + asm_jar + ";" + asm_tree_jar,
+                    "PatchViewCompat", vc_in_jar, vc_out_dir], check=True)
+    for rel in ("androidx/core/view/ViewCompat.class", "androidx/core/view/ViewCompat$Api23Impl.class"):
+        p_cls = os.path.join(vc_out_dir, *rel.split("/"))
+        assert os.path.exists(p_cls), "PatchViewCompat 未生成 " + rel
+        replace_aar_inner_class(core_aar, "classes.jar", rel, open(p_cls, "rb").read())
+    print("patched ViewCompat.getRootWindowInsets in core AAR (API<23 返回 null)")
+
     # 3. media3-common: WakeLockManager + WifiLockManager（含全部内部类）
     c_m3c = os.path.join(out, "m3c")
     compile_java(args.javac, c_m3c,

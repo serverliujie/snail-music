@@ -72,7 +72,7 @@ Future<void> main(List<String> args) async {
   };
   // 图片缓存策略：
   // - 移动端/车机（2-4GB RAM，内存必须克制）：沿用 200 张 / 64MB。封面经
-  //   Artwork 解码后最大 600×600×4B ≈ 1.4MB/张，64MB 约可容纳 44 张满尺寸
+  //   Artwork 解码后最大 600×600×4B ≈ 1.4MB/张，40MB 约可容纳 28 张满尺寸
   //   封面或数百张列表小图，对 2-4GB 设备约占内存 2~3%，且一屏铺开的封面
   //   数远低于该上限，命中率本来够用。
   // - 桌面端：宽窗一屏能铺开几百张封面（推荐页在桌面端把当天全部歌曲/歌单
@@ -479,6 +479,20 @@ class _ShiyinAppState extends State<ShiyinApp> with WidgetsBindingObserver {
         dark ? const Color(0xFF06070A) : Colors.white,
       ),
     );
+  }
+
+  /// 系统内存不足（Android onTrimMemory 告警链路）回调：此时内核 LMK 往往已在
+  /// 收紧阈值，主动释放封面位图缓存把自身 RSS 降下来，给前台音乐进程自救窗口。
+  /// 只清图片缓存，不动播放队列与音频解码器，不影响后台连续播放。
+  @override
+  void didHaveMemoryPressure() {
+    final cache = PaintingBinding.instance.imageCache;
+    debugPrint(
+      '[memory] didHaveMemoryPressure: clear imageCache '
+      '(size=${cache.currentSize}, bytes=${cache.currentSizeBytes})',
+    );
+    cache.clear();
+    cache.clearLiveImages();
   }
 
   @override

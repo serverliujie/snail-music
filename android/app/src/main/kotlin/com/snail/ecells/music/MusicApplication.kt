@@ -5,12 +5,24 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
 import android.os.Build
+import android.util.Log
 
 class MusicApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
         setupNotificationChannels()
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        // 记录系统低内存告警时序，便于与内核 LMK / ActivityManager am_low_memory 对照
+        Log.w("Memory", "MusicApplication onTrimMemory level=$level")
+    }
+
+    override fun onLowMemory() {
+        super.onLowMemory()
+        Log.w("Memory", "MusicApplication onLowMemory")
     }
 
     private fun setupNotificationChannels() {

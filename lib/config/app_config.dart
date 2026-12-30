@@ -2,11 +2,11 @@ class AppConfig {
   const AppConfig._();
 
   static const appName = '蜗牛音乐';
-  static const appVersion = '2.2.0';
+  static const appVersion = '2.2.1';
 
   /// 版本码口径：major*1000000 + minor*1000 + patch（见 models/app_version.dart
-  /// 的 semverToCode 与 docs/release-process.md）。2.2.0 → 2002000。
-  static const appVersionCode = '2002000';
+  /// 的 semverToCode 与 docs/release-process.md）。2.2.1 → 2002001。
+  static const appVersionCode = '2002001';
 
   /// 酷狗系接口/CDN 的 Android 客户端 UA（与 rust/src/kugou/config.rs 一致）。
   /// 播放走本机代理注入（music_audio_handler），歌曲下载由 dio 请求头携带；
@@ -73,8 +73,10 @@ class AppConfig {
   ///
   /// 移动端/车机口径不变（200 张 / 64MB）：车机 2-4GB RAM，内存必须克制，
   /// 且车机一屏铺开的封面数远低于该上限，命中率本来就够。
-  static const imageMemoryCacheMaxCount = 200;
-  static const imageMemoryCacheMaxBytes = 64 * 1024 * 1024; // 64MB
+  // 2GB RAM 车机/平板（如小米平板 2）保守档：收紧上限降低常驻位图内存，
+  // 配合 didHaveMemoryPressure 在系统低内存告警时主动清空，降低被 LMK 强杀概率。
+  static const imageMemoryCacheMaxCount = 150;
+  static const imageMemoryCacheMaxBytes = 40 * 1024 * 1024; // 40MB
 
   /// 桌面端内存上限：宽窗一屏能铺开几百张封面（推荐页桌面端把当天全部
   /// 歌曲/歌单转成网格），沿用移动端口径会长期处于 LRU 淘汰状态——条目

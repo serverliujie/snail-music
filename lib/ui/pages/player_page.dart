@@ -332,6 +332,9 @@ class _PlayerBodyState extends State<_PlayerBody>
                     ArtworkBackground(
                       song: widget.song,
                       playing: widget.player.isPlaying,
+                      // 分栏布局（车机横屏 / PC）下关闭整屏旋转模糊背景：
+                      // 前景已有独立分栏，静态模糊底图即可，省掉每帧全屏合成。
+                      animated: !useSplitLayout,
                       // 与 _lyricPageVisible 互补：划到歌词页后封面页仍被
                       // PageView（allowImplicitScrolling）缓存在树上，不门控
                       // 的话整屏旋转 + sigma24 模糊会继续按刷新率空转。
@@ -374,13 +377,17 @@ class _PlayerBodyState extends State<_PlayerBody>
                               child: useSplitLayout
                                   ? ExcludeSemantics(
                                       excluding: isDesktopPlatform,
-                                      child: LandscapePlayerContent(
-                                        player: widget.player,
-                                        auth: widget.auth,
-                                        song: widget.song,
-                                        onClose: widget.onClose,
-                                        onQueue: widget.onQueue,
-                                        onArtistTap: _openArtist,
+                                      // 分栏内容独立成层：歌词/进度/唱片各自
+                                      // 局部重绘，不牵连整页与背景。
+                                      child: RepaintBoundary(
+                                        child: LandscapePlayerContent(
+                                          player: widget.player,
+                                          auth: widget.auth,
+                                          song: widget.song,
+                                          onClose: widget.onClose,
+                                          onQueue: widget.onQueue,
+                                          onArtistTap: _openArtist,
+                                        ),
                                       ),
                                     )
                                   : HorizontalWheelPageScroll(

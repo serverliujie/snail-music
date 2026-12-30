@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../../models/music_models.dart';
@@ -5,8 +6,11 @@ import 'karaoke_painter.dart';
 
 /// 逐字卡拉OK歌词行（有 word 级时间且为当前行时启用 [KaraokeLinePainter]）。
 ///
-/// 有状态缓存 painter：播放中每帧都在更新 [position]，仅位置变化
-/// 时走 [KaraokeLinePainter.withPosition] 共享排版结果（不重新 layout），
+/// 有状态缓存 painter：播放中每帧都在更新 [position]，
+/// - 传入 [positionListenable] 时由 painter 的 repaint 监听直接驱动绘制，
+///   进度变化不再触发本组件 rebuild/layout（低端设备/车机最省资源的路径）；
+/// - 否则沿用固定 [position]：仅位置变化时走 [KaraokeLinePainter.withPosition]
+///   共享排版结果（不重新 layout）。
 /// 排版参数（行/样式/颜色/约束）变化时才重建并释放旧 painter 的原生资源。
 class LyricText extends StatefulWidget {
   const LyricText({
@@ -14,6 +18,7 @@ class LyricText extends StatefulWidget {
     required this.line,
     required this.active,
     required this.position,
+    this.positionListenable,
     this.styleOverride,
     this.textAlign = TextAlign.start,
     this.singleLine = false,
@@ -22,6 +27,9 @@ class LyricText extends StatefulWidget {
   final LyricLine line;
   final bool active;
   final Duration position;
+
+  /// 非 null 时进度由该监听对象实时提供（不在 build 入参中传递）。
+  final ValueListenable<Duration>? positionListenable;
   final TextStyle? styleOverride;
   final TextAlign textAlign;
   final bool singleLine;
@@ -50,6 +58,7 @@ class _LyricTextState extends State<LyricText> {
     const baseColor = Color.fromRGBO(255, 255, 255, 0.34);
     const activeColor = Colors.white;
     final old = _painter;
+    final listenable = widget.positionListenable;
     if (old != null &&
         old.line == widget.line &&
         old.style == style &&
@@ -58,7 +67,12 @@ class _LyricTextState extends State<LyricText> {
         old.textDirection == textDirection &&
         old.textAlign == textAlign &&
         old.maxLines == maxLines &&
-        old.maxWidth == maxWidth) {
+        old.maxWidth == maxWidth &&
+        old.positionListenable == listenable) {
+      if (listenable != null) {
+        // 监听模式：进度由 repaint 通知驱动，painter 原样复用。
+        return old;
+      }
       // 仅位置变化：复用排版，生成轻量副本驱动重绘。
       if (old.position == widget.position) return old;
       _painter = old.withPosition(widget.position);
@@ -68,6 +82,7 @@ class _LyricTextState extends State<LyricText> {
     _painter = KaraokeLinePainter(
       line: widget.line,
       position: widget.position,
+      positionListenable: listenable,
       style: style,
       baseColor: baseColor,
       activeColor: activeColor,

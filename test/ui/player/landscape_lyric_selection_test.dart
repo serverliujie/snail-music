@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:flutter_lyric/flutter_lyric.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shiyin_music/controllers/auth_controller.dart';
 import 'package:shiyin_music/controllers/player_controller.dart';
@@ -8,6 +7,7 @@ import 'package:shiyin_music/controllers/theme_controller.dart';
 import 'package:shiyin_music/models/music_models.dart';
 import 'package:shiyin_music/ui/form_factor.dart';
 import 'package:shiyin_music/ui/player/landscape_player.dart';
+import 'package:shiyin_music/ui/player/mobile_lyric_list.dart';
 
 const _song = Song(id: '1', title: '测试歌曲', artist: '测试歌手', hash: 'hash-1');
 
@@ -129,8 +129,8 @@ void main() {
     debugDesktopFormFactorOverride = null;
   });
 
-  Future<LyricController> pumpPanel(WidgetTester tester) async {
-    // 车机形态（非桌面）：LandscapeLyricPanel 走 flutter_lyric 分支
+  Future<void> pumpPanel(WidgetTester tester) async {
+    // 车机形态（非桌面）：LandscapeLyricPanel 走轻量 MobileLyricList 分支
     debugDesktopFormFactorOverride = false;
     tester.view.physicalSize = const Size(1280, 800);
     tester.view.devicePixelRatio = 1.0;
@@ -151,24 +151,23 @@ void main() {
     );
     await tester.pump();
     await tester.pump();
-    final view = tester.widget<LyricView>(find.byType(LyricView));
-    return view.controller;
   }
 
   group('车机歌词滚动准星（与移动端对齐）', () {
     testWidgets('未滚动时不出现时间胶囊，滚动选中时浮现并显示该行时间', (
       tester,
     ) async {
-      final controller = await pumpPanel(tester);
-
+      await pumpPanel(tester);
       expect(
         find.byKey(const ValueKey('landscape_lyric_seek_pointer_button')),
         findsNothing,
       );
+      // 车机分支复用轻量列表组件，不再使用 flutter_lyric 的 LyricView
+      expect(find.byType(MobileLyricList), findsOneWidget);
 
-      // 模拟用户滚动：进入选区并把锚点行定到第 2 行（00:05）
-      controller.selectedIndexNotifier.value = 1;
-      controller.isSelectingNotifier.value = true;
+      // 模拟用户滚动：进入选区并把锚点行定到聚焦线附近
+      await tester.drag(find.text('第二行'), const Offset(0, -60));
+      await tester.pump();
       await tester.pump();
 
       final capsule = find.byKey(
@@ -176,27 +175,40 @@ void main() {
       );
       expect(capsule, findsOneWidget);
       expect(
-        find.descendant(of: capsule, matching: find.text('00:05')),
+        find.descendant(
+          of: capsule,
+          matching: find.textContaining('00:'),
+        ),
         findsOneWidget,
       );
     });
 
     testWidgets('点击时间胶囊跳转播放到该行并立即恢复跟随', (tester) async {
-      final controller = await pumpPanel(tester);
+      await pumpPanel(tester);
 
-      controller.selectedIndexNotifier.value = 2;
-      controller.isSelectingNotifier.value = true;
+      await tester.drag(find.text('第二行'), const Offset(0, -40));
+      await tester.pump();
       await tester.pump();
 
-      await tester.tap(
-        find.byKey(const ValueKey('landscape_lyric_seek_pointer_button')),
+      final capsule = find.byKey(
+        const ValueKey('landscape_lyric_seek_pointer_button'),
       );
+      expect(capsule, findsOneWidget);
+      final timeText = tester
+          .widget<Text>(
+            find.descendant(of: capsule, matching: find.byType(Text)).first,
+          )
+          .data!;
+      final parts = timeText.split(':').map(int.parse).toList();
+      final expected = Duration(minutes: parts[0], seconds: parts[1]);
+
+      await tester.tap(capsule);
       await tester.pump();
 
       expect(player.seekCalls, 1);
-      expect(player.lastSeekPosition, const Duration(seconds: 10));
-      // 点击后立即退出选区恢复跟随（与移动端胶囊一致）
-      expect(controller.isSelectingNotifier.value, isFalse);
+      expect(player.lastSeekPosition, expected);
+      // 点击后立即退出选区恢复跟随（胶囊隐藏）
+      expect(capsule, findsNothing);
     });
   });
 }

@@ -2,14 +2,11 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
-import 'package:flutter/scheduler.dart';
-import 'package:flutter_lyric/flutter_lyric.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../controllers/auth_controller.dart';
 import '../../controllers/player_controller.dart';
 import '../../models/music_models.dart';
-import '../../services/lyric_converter.dart';
 import '../form_factor.dart';
 import '../desktop/desktop_player_bar.dart' hide formatDuration;
 import '../pages/android_lyric_settings_page.dart';
@@ -26,9 +23,9 @@ import '../widgets/toast.dart';
 import 'desktop_lyric_list.dart';
 import 'lyric_display_mode.dart';
 import 'lyric_offset_sheet.dart';
-import 'lyric_seek_pointer_button.dart';
 import 'lyric_views.dart'
     show kLyricShowRomanizationPrefKey, kLyricShowTranslationPrefKey;
+import 'mobile_lyric_list.dart';
 import 'player_controls.dart';
 import 'song_info_sheet.dart';
 
@@ -113,13 +110,15 @@ class _LandscapePlayerContentState extends State<LandscapePlayerContent> {
         final compact = constraints.maxHeight < 350;
         final content = Column(
           children: [
-            LandscapeHeader(
-              player: widget.player,
-              auth: widget.auth,
-              song: widget.song,
-              onClose: widget.onClose,
-              compact: compact,
-              onArtistTap: widget.onArtistTap,
+            RepaintBoundary(
+              child: LandscapeHeader(
+                player: widget.player,
+                auth: widget.auth,
+                song: widget.song,
+                onClose: widget.onClose,
+                compact: compact,
+                onArtistTap: widget.onArtistTap,
+              ),
             ),
             SizedBox(height: compact ? 2 : 10),
             Expanded(
@@ -568,79 +567,84 @@ class _LandscapeArtworkShowcaseState extends State<LandscapeArtworkShowcase>
                   // （AXTree 竞态），移动端保留
                   child: ExcludeSemantics(
                     excluding: isDesktopPlatform,
-                    child: SizedBox.square(
-                      dimension: discSize,
-                      child: AnimatedBuilder(
-                        animation: _rotationController,
-                        builder: (context, child) {
-                          return Transform.rotate(
-                            angle: _rotationController.value * math.pi * 2,
-                            child: child,
-                          );
-                        },
-                        // 静态唱片内容外包 RepaintBoundary：每帧只有外层
-                        // Transform.rotate 变化，唱片栅格（含 30px 阴影模糊
-                        // 与多层圆环描边）因此能命中缓存，不必逐帧重绘。
-                        child: RepaintBoundary(
-                          child: Stack(
-                            alignment: Alignment.center,
-                            children: [
-                              DecoratedBox(
-                                decoration: BoxDecoration(
-                                  shape: BoxShape.circle,
-                                  gradient: RadialGradient(
-                                    colors: [
-                                      Colors.white.withValues(alpha: .88),
-                                      Colors.white.withValues(alpha: .58),
-                                      Colors.white.withValues(alpha: .22),
-                                    ],
-                                    stops: const [0, .62, 1],
-                                  ),
-                                  boxShadow: [
-                                    BoxShadow(
-                                      color: Colors.black.withValues(
-                                        alpha: .26,
-                                      ),
-                                      blurRadius: 30,
-                                      offset: const Offset(0, 18),
+                    // 外层 RepaintBoundary 把每帧变化的 Transform.rotate 限在
+                    // 唱片这一小块图层里：否则 markNeedsPaint 会一路上冒到整页
+                    // 图层，导致整个分栏页面逐帧重录绘制指令。内层 RepaintBoundary
+                    // 缓存唱片栅格（阴影/圆环/封面），旋转只做变换不重绘内容。
+                    child: RepaintBoundary(
+                      child: SizedBox.square(
+                        dimension: discSize,
+                        child: AnimatedBuilder(
+                          animation: _rotationController,
+                          builder: (context, child) {
+                            return Transform.rotate(
+                              angle: _rotationController.value * math.pi * 2,
+                              child: child,
+                            );
+                          },
+                          child: RepaintBoundary(
+                            child: Stack(
+                              alignment: Alignment.center,
+                              children: [
+                                DecoratedBox(
+                                  decoration: BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    gradient: RadialGradient(
+                                      colors: [
+                                        Colors.white.withValues(alpha: .88),
+                                        Colors.white.withValues(alpha: .58),
+                                        Colors.white.withValues(alpha: .22),
+                                      ],
+                                      stops: const [0, .62, 1],
                                     ),
-                                  ],
+                                    boxShadow: [
+                                      BoxShadow(
+                                        color: Colors.black.withValues(
+                                          alpha: .26,
+                                        ),
+                                        blurRadius: 30,
+                                        offset: const Offset(0, 18),
+                                      ),
+                                    ],
+                                  ),
+                                  child: const SizedBox.expand(),
                                 ),
-                                child: const SizedBox.expand(),
-                              ),
-                              for (final ratio in const [.36, .52, .68, .82])
-                                SizedBox.square(
-                                  dimension: discSize * ratio,
-                                  child: DecoratedBox(
-                                    decoration: BoxDecoration(
-                                      shape: BoxShape.circle,
-                                      border: Border.all(
-                                        color: Colors.white.withValues(
-                                          alpha: .16,
+                                for (final ratio in const [.36, .52, .68, .82])
+                                  SizedBox.square(
+                                    dimension: discSize * ratio,
+                                    child: DecoratedBox(
+                                      decoration: BoxDecoration(
+                                        shape: BoxShape.circle,
+                                        border: Border.all(
+                                          color: Colors.white.withValues(
+                                            alpha: .16,
+                                          ),
                                         ),
                                       ),
                                     ),
                                   ),
-                                ),
-                              ClipOval(
-                                child: Artwork(
-                                  url: widget.song.coverUrl,
-                                  size: coverSize,
-                                  borderRadius: coverSize,
-                                  // 横屏唱片大图：任何形态都保持 2x/600 解码档。
-                                  highRes: true,
-                                ),
-                              ),
-                              SizedBox.square(
-                                dimension: discSize * .08,
-                                child: DecoratedBox(
-                                  decoration: BoxDecoration(
-                                    shape: BoxShape.circle,
-                                    color: Colors.white.withValues(alpha: .82),
+                                ClipOval(
+                                  child: Artwork(
+                                    url: widget.song.coverUrl,
+                                    size: coverSize,
+                                    borderRadius: coverSize,
+                                    // 横屏唱片大图：任何形态都保持 2x/600 解码档。
+                                    highRes: true,
                                   ),
                                 ),
-                              ),
-                            ],
+                                SizedBox.square(
+                                  dimension: discSize * .08,
+                                  child: DecoratedBox(
+                                    decoration: BoxDecoration(
+                                      shape: BoxShape.circle,
+                                      color: Colors.white.withValues(
+                                        alpha: .82,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
                         ),
                       ),
@@ -718,36 +722,38 @@ class LandscapeRightPanel extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             if (currentSong != null)
-              Padding(
-                padding: EdgeInsets.only(
-                  bottom: veryTight ? 6.0 : 12.0,
-                  top: veryTight ? 2.0 : 6.0,
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.center,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      currentSong.title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                        color: Colors.white.withValues(alpha: .92),
-                        fontSize: compact ? 18 : 22,
-                        fontWeight: FontWeight.w900,
+              RepaintBoundary(
+                child: Padding(
+                  padding: EdgeInsets.only(
+                    bottom: veryTight ? 6.0 : 12.0,
+                    top: veryTight ? 2.0 : 6.0,
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        currentSong.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                          color: Colors.white.withValues(alpha: .92),
+                          fontSize: compact ? 18 : 22,
+                          fontWeight: FontWeight.w900,
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      currentSong.artist,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                        color: Colors.white.withValues(alpha: .6),
-                        fontWeight: FontWeight.w600,
+                      const SizedBox(height: 4),
+                      Text(
+                        currentSong.artist,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                          color: Colors.white.withValues(alpha: .6),
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             Expanded(
@@ -763,16 +769,21 @@ class LandscapeRightPanel extends StatelessWidget {
             ),
             if (showTransport) ...[
               SizedBox(height: veryTight ? 2 : 6),
-              Progress(player: player, bright: true, compact: true),
+              // 进度条高频刷新（positionListenable）单独成层，避免带动右栏/整页重绘。
+              RepaintBoundary(
+                child: Progress(player: player, bright: true, compact: true),
+              ),
               SizedBox(height: veryTight ? 0 : 4),
-              Controls(
-                player: player,
-                bright: true,
-                onQueue: onQueue,
-                compactOverride: true,
-                denseOverride: veryTight,
-                likeAuth: auth,
-                likeSong: song,
+              RepaintBoundary(
+                child: Controls(
+                  player: player,
+                  bright: true,
+                  onQueue: onQueue,
+                  compactOverride: true,
+                  denseOverride: veryTight,
+                  likeAuth: auth,
+                  likeSong: song,
+                ),
               ),
             ],
           ],
@@ -812,11 +823,6 @@ class LandscapeLyricPanel extends StatefulWidget {
 }
 
 class _LandscapeLyricPanelState extends State<LandscapeLyricPanel> {
-  late final LyricController _lyricController;
-  late final Ticker _ticker;
-  bool _isUserSelecting = false;
-  // 与竖屏 LyricViewport 同理：记录已下发进度，屏蔽冷启动定位起播加载期的回 0 闪动。
-  Duration _lastSentProgress = Duration.zero;
   // 已加载歌词快照：面板自己监听 player，切歌后歌词到达不再依赖父级 rebuild
   // 透传（此前全靠 PlayerPage 顶层 AnimatedBuilder 顺带刷新，一旦复用位置变动
   // 或父级不再重建，就会卡在"正在准备音乐..."）。
@@ -824,8 +830,8 @@ class _LandscapeLyricPanelState extends State<LandscapeLyricPanel> {
   // 准备态快照：歌词为空时 isPreparing 翻转（"正在准备音乐..."→"暂无歌词"）
   // 也要自刷新，否则空歌词歌曲的状态文本不会更新。
   bool _lastPreparing = false;
-  // 歌词进度偏移快照：偏移变更后桌面歌词列表/车机歌词视图都要按新位置重排
-  // （暂停时没有 ticker 帧，不主动补推就会停在旧位置）。
+  // 歌词进度偏移快照：桌面分支的 DesktopLyricList 不自行监听偏移调整，
+  // 偏移变更后由面板重建刷新（车机分支由 MobileLyricList 自行监听）。
   Duration _lastLyricOffset = Duration.zero;
 
   @override
@@ -833,17 +839,7 @@ class _LandscapeLyricPanelState extends State<LandscapeLyricPanel> {
     super.initState();
     _loadedLyrics = widget.lyrics;
     _lastPreparing = widget.player.isPreparing;
-    _lyricController = LyricController();
-    _lyricController.setOnTapLineCallback((position) {
-      _lastSentProgress = position;
-      _lyricController.setProgress(position);
-      widget.player.seekToAndPlay(position);
-    });
-    _lyricController.isSelectingNotifier.addListener(_onSelectingChanged);
     widget.player.addListener(_onPlayerChanged);
-    _syncLyrics();
-    _ticker = Ticker(_onTick);
-    _syncTicker();
   }
 
   @override
@@ -859,67 +855,35 @@ class _LandscapeLyricPanelState extends State<LandscapeLyricPanel> {
         oldWidget.showRomanization != widget.showRomanization ||
         !_sameLyricContent(oldWidget.lyrics, widget.lyrics)) {
       _loadedLyrics = widget.lyrics;
-      _syncLyrics();
     }
-    _syncTicker();
   }
 
   @override
   void dispose() {
     widget.player.removeListener(_onPlayerChanged);
-    _lyricController.isSelectingNotifier.removeListener(_onSelectingChanged);
-    _ticker.dispose();
-    _lyricController.dispose();
     super.dispose();
-  }
-
-  void _onSelectingChanged() {
-    _isUserSelecting = _lyricController.isSelectingNotifier.value;
-    _syncTicker();
   }
 
   /// player 状态变化（切歌清空/歌词到达/准备态翻转）时自刷新，不依赖父级 rebuild。
   ///
   /// 歌词以 player 持有的为准（`loadLyrics` 落定即 `notifyListeners`），快照比对
-  /// 去重后才 `setState`，高频通知只走轻量 `_syncTicker`（启停判断），不开销重建。
+  /// 去重后才 `setState`；高频播放进度不再经过这里（车机歌词行进由
+  /// MobileLyricList 的 ValueNotifier 驱动重绘，面板与列表均不按帧重建）。
   void _onPlayerChanged() {
     if (!mounted) return;
     final current = widget.player.lyrics;
     final preparing = widget.player.isPreparing;
     if (!_sameLyricContent(current, _loadedLyrics) ||
         preparing != _lastPreparing) {
-      _loadedLyrics = current;
-      _lastPreparing = preparing;
       setState(() {
-        _syncLyrics();
-        _syncTicker();
+        _loadedLyrics = current;
+        _lastPreparing = preparing;
       });
       return;
     }
-    if (widget.player.lyricOffset != _lastLyricOffset) {
+    if (isDesktopFormFactor && widget.player.lyricOffset != _lastLyricOffset) {
       _lastLyricOffset = widget.player.lyricOffset;
-      final position = widget.player.lyricPosition;
-      _lastSentProgress = position;
-      _lyricController.setProgress(position);
       setState(() {});
-      return;
-    }
-    _syncTicker();
-  }
-
-  void _syncLyrics() {
-    final lyrics = _loadedLyrics;
-    if (lyrics.isNotEmpty) {
-      final model = convertToFlutterLyricModel(
-        lyrics,
-        showTranslation: widget.showTranslation,
-        showRomanization: widget.showRomanization,
-      );
-      _lyricController.loadLyricModel(model);
-      // 重载后立即用当前播放位置校准，避免用陈旧 progress(0) 闪回开头。
-      final current = widget.player.lyricPosition;
-      _lastSentProgress = current;
-      _lyricController.setProgress(current);
     }
   }
 
@@ -930,35 +894,6 @@ class _LandscapeLyricPanelState extends State<LandscapeLyricPanel> {
       if (a[i] != b[i]) return false;
     }
     return true;
-  }
-
-  void _syncTicker() {
-    final shouldTick =
-        widget.player.isPlaying &&
-        _loadedLyrics.isNotEmpty &&
-        !widget.player.isScrubbing &&
-        !_isUserSelecting;
-    if (shouldTick && !_ticker.isActive) {
-      _ticker.start();
-    } else if (!shouldTick && _ticker.isActive) {
-      _ticker.stop();
-    }
-  }
-
-  void _onTick(Duration elapsed) {
-    if (!mounted || widget.player.isScrubbing) {
-      return;
-    }
-    // 车载/分栏歌词按带偏移的歌词位置推进（偏移只作用于歌词）。
-    final pos = widget.player.lyricPosition;
-    if (widget.player.isPreparing &&
-        _lastSentProgress > Duration.zero &&
-        (pos <= Duration.zero ||
-            _lastSentProgress - pos > const Duration(milliseconds: 500))) {
-      return;
-    }
-    _lastSentProgress = pos;
-    _lyricController.setProgress(pos);
   }
 
   @override
@@ -996,99 +931,36 @@ class _LandscapeLyricPanelState extends State<LandscapeLyricPanel> {
       );
     }
 
-    final fontSize = widget.compact ? 26.0 : 34.0;
-    final inactiveFontSize = widget.compact ? 18.0 : 24.0;
-
-    // 与移动端 MobileLyricList 同一层级策略：用户滚动时锚点行不放大字号，
-    // 仅把颜色加重到移动端聚焦行的量级（主行 alpha 0.85 / 译行 0.70）。
-    final lyricStyle = LyricStyles.default1.copyWith(
-      textStyle: Theme.of(context).textTheme.titleLarge!.copyWith(
-        color: Colors.white.withValues(alpha: .34),
-        fontSize: inactiveFontSize,
-        height: 1.18,
-        fontWeight: FontWeight.w800,
-      ),
-      activeStyle: Theme.of(context).textTheme.headlineMedium!.copyWith(
-        color: Colors.white.withValues(alpha: .34),
-        fontSize: fontSize,
-        height: 1.18,
-        fontWeight: FontWeight.w900,
-      ),
-      selectedColor: Colors.white.withValues(alpha: .85),
-      selectedTranslationColor: Colors.white.withValues(alpha: .70),
-      lineGap: widget.compact ? 10 : 16,
-      contentPadding: EdgeInsets.symmetric(
-        horizontal: 24,
-        vertical: widget.compact ? 20 : 40,
-      ),
-      fadeRange: FadeRange(top: 40, bottom: 40),
-      textAlign: TextAlign.left,
-      contentAlignment: CrossAxisAlignment.start,
-      activeHighlightColor: Colors.white,
-    );
-
+    // 车机横屏：复用移动端轻量歌词列表（进度 ValueNotifier 驱动当前行
+    // 卡拉OK painter 重绘，不再走 flutter_lyric 每帧 setProgress / 新建动画
+    // 与 saveLayer 遮罩；也没有整区 ShaderMask 离屏层）。
     return ExcludeSemantics(
       // 歌词视图高频更新会触发 Windows AXTree 竞态崩溃，仅桌面排除
       excluding: isDesktopPlatform,
-      child: Stack(
-        children: [
-          LyricView(controller: _lyricController, style: lyricStyle),
-          _buildSelectionCrosshair(),
-        ],
-      ),
-    );
-  }
-
-  /// 用户滚动歌词时的准星覆盖层：与移动端 MobileLyricList 同款——
-  /// 左侧渐隐准星线 + 右侧 [ ▶ mm:ss ] 播放胶囊，点击跳转播放并立即恢复
-  /// 跟随播放行；点击歌词行直接跳播的逻辑保持不变。
-  Widget _buildSelectionCrosshair() {
-    return SelectListenableBuilder(
-      controller: _lyricController,
-      builder: (state, _) {
-        return Positioned(
-          left: 0,
-          right: 12,
-          top: state.centerY - 14,
-          height: 28,
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              Expanded(
-                // 准星线仅 1px 高且不参与命中，保证拖拽手势穿透回歌词视图
-                child: IgnorePointer(
-                  child: Container(
-                    height: 1,
-                    margin: const EdgeInsets.only(right: 10),
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        colors: [
-                          Colors.white.withValues(alpha: 0.0),
-                          Colors.white.withValues(alpha: 0.08),
-                          Colors.white.withValues(alpha: 0.28),
-                          Colors.white.withValues(alpha: 0.14),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              LyricSeekPointerButton(
-                key: const ValueKey('landscape_lyric_seek_pointer_button'),
-                timeText: formatDuration(state.duration),
-                onTap: () {
-                  // 先校准进度（防跳转后回 0 闪动），再退出选区恢复跟随，
-                  // 最后走与点击歌词行相同的跳播路径。
-                  _lastSentProgress = state.duration;
-                  _lyricController.setProgress(state.duration);
-                  _lyricController.stopSelection();
-                  widget.player.seekToAndPlay(state.duration);
-                },
-              ),
-            ],
+      child: RepaintBoundary(
+        child: MobileLyricList(
+          player: player,
+          songHash: widget.songHash,
+          lyrics: lyrics,
+          activeIndex: player.activeLyricIndex,
+          showTranslation: widget.showTranslation,
+          showRomanization: widget.showRomanization,
+          lyricScale: widget.compact ? 0.85 : 1.0,
+          // 分栏播放入口下歌词面板常驻可见。
+          isPageVisible: true,
+          textAlign: TextAlign.left,
+          rowCrossAxisAlignment: CrossAxisAlignment.start,
+          focusRatio: 0.45,
+          activeFontSize: widget.compact ? 26.0 : 34.0,
+          inactiveFontSize: widget.compact ? 18.0 : 24.0,
+          translationFontSize: widget.compact ? 14.0 : 16.5,
+          romanizationFontSize: widget.compact ? 13.0 : 15.0,
+          horizontalPadding: 24,
+          seekPointerButtonKey: const ValueKey(
+            'landscape_lyric_seek_pointer_button',
           ),
-        );
-      },
+        ),
+      ),
     );
   }
 }

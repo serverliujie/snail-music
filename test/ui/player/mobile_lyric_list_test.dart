@@ -298,26 +298,26 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 50));
 
-      final styleWidgets = tester
-          .widgetList<AnimatedDefaultTextStyle>(
-            find.byType(AnimatedDefaultTextStyle),
-          )
+      final lineTexts = tester
+          .widgetList<Text>(find.textContaining('Line number '))
           .toList();
 
-      final activeStyles = styleWidgets.where((w) => w.style.fontSize == 26.0);
-      expect(activeStyles, isNotEmpty);
-      expect(activeStyles.first.style.fontWeight, FontWeight.w900);
-
-      final focusedStyles = styleWidgets.where(
-        (w) => w.style.fontSize == 20.0 && (w.style.color?.a ?? 0) > 0.8,
+      final activeTexts = lineTexts.where(
+        (w) => w.style?.fontSize == 26.0,
       );
-      expect(focusedStyles, isNotEmpty);
+      expect(activeTexts, isNotEmpty);
+      expect(activeTexts.first.style?.fontWeight, FontWeight.w900);
+
+      final focusedTexts = lineTexts.where(
+        (w) => w.style?.fontSize == 20.0 && (w.style?.color?.a ?? 0) > 0.8,
+      );
+      expect(focusedTexts, isNotEmpty);
 
       // Normal non-focused, non-playing lines have size 20.0 and lower opacity (alpha 0.35)
-      final normalStyles = styleWidgets.where(
-        (w) => w.style.fontSize == 20.0 && (w.style.color?.a ?? 0) < 0.5,
+      final normalTexts = lineTexts.where(
+        (w) => w.style?.fontSize == 20.0 && (w.style?.color?.a ?? 0) < 0.5,
       );
-      expect(normalStyles, isNotEmpty);
+      expect(normalTexts, isNotEmpty);
     },
   );
 

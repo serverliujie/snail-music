@@ -13,6 +13,7 @@ class ArtworkBackground extends StatefulWidget {
     required this.song,
     this.playing = true,
     this.pageVisible = true,
+    this.animated = true,
   });
 
   final Song song;
@@ -26,6 +27,12 @@ class ArtworkBackground extends StatefulWidget {
   /// `allowImplicitScrolling` 缓存在树上，若不门控，整屏旋转+模糊会
   /// 在被划走的页面里继续按显示刷新率空转。
   final bool pageVisible;
+
+  /// 是否启用缓慢旋转的整屏模糊背景。分栏布局（车机横屏 / PC）下前景
+  /// 已有独立分栏与歌词动效，整屏旋转背景只是纯装饰却要每帧合成全屏
+  /// 图层，低端设备上是主要资源开销；传 false 只渲染静态模糊底图
+  /// （尺寸也收起 1.2 倍，不预留旋转余量）。
+  final bool animated;
 
   @override
   State<ArtworkBackground> createState() => _ArtworkBackgroundState();
@@ -68,13 +75,17 @@ class _ArtworkBackgroundState extends State<ArtworkBackground>
   void didUpdateWidget(covariant ArtworkBackground oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.playing != widget.playing ||
-        oldWidget.pageVisible != widget.pageVisible) {
+        oldWidget.pageVisible != widget.pageVisible ||
+        oldWidget.animated != widget.animated) {
       _syncRotation();
     }
   }
 
   void _syncRotation() {
-    if (widget.playing && widget.pageVisible && !_appHidden) {
+    if (widget.animated &&
+        widget.playing &&
+        widget.pageVisible &&
+        !_appHidden) {
       if (!_rotationController.isAnimating) {
         _rotationController.repeat();
       }
@@ -95,7 +106,10 @@ class _ArtworkBackgroundState extends State<ArtworkBackground>
     final coverUrl = widget.song.coverUrl;
     final size = MediaQuery.sizeOf(context);
     final maxDim = math.max(size.width, size.height);
-    final squareSize = maxDim * 1.2;
+    final animated = widget.animated;
+    // 旋转模式需要 1.2 倍余量保证旋转后仍盖满视口；静态模式正方形
+    // 恰好盖满（宽高都不超过 maxDim），少一块大纹理与模糊采样。
+    final squareSize = maxDim * (animated ? 1.2 : 1.0);
 
     // 旋转动画背景是纯装饰性的，仅桌面 Windows 排除语义树（AXTree 竞态）。
     // 外层 RepaintBoundary 把整块装饰背景与上层 UI 的图层彻底隔离：
@@ -120,25 +134,12 @@ class _ArtworkBackgroundState extends State<ArtworkBackground>
                 // 图层里只栅格化一次，每帧只付一次廉价变换。
                 // 各向同性高斯对旋转可交换，且封面被 OverflowBox 放大到
                 // maxDim*1.2（旋转后仍完全覆盖视口），边缘采样差异不可见。
-                child: RotationTransition(
-                  turns: _rotationController,
-                  child: RepaintBoundary(
-                    child: ImageFiltered(
-                      imageFilter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
-                      // 走磁盘缓存链路：重进播放页时背景从本地字节秒出，
-                      // 不再等网络往返（重模糊 + 渐变兜底下网络闪烁原本就不明显，
-                      // 磁盘命中后这一帧也不再有）。
-                      child: RetryableNetworkImage(
-                        url: coverUrl,
-                        fit: BoxFit.cover,
-                        cacheWidth: 100,
-                        cacheHeight: 100,
-                        errorBuilder: (context, error, stackTrace) =>
-                            const SizedBox.shrink(),
-                      ),
-                    ),
-                  ),
-                ),
+                child: animated
+                    ? RotationTransition(
+                        turns: _rotationController,
+                        child: _buildBlurredCover(coverUrl),
+                      )
+                    : _buildBlurredCover(coverUrl),
               ),
             DecoratedBox(
               decoration: BoxDecoration(
@@ -155,6 +156,24 @@ class _ArtworkBackgroundState extends State<ArtworkBackground>
             ),
             ColoredBox(color: Colors.black.withValues(alpha: .12)),
           ],
+        ),
+      ),
+    );
+  }
+
+  /// 模糊后的封面图层：包 RepaintBoundary 缓存栅格（旋转/静止都只栅格化
+  /// 一次）。走磁盘缓存链路：重进播放页时背景从本地字节秒出。
+  Widget _buildBlurredCover(String coverUrl) {
+    return RepaintBoundary(
+      child: ImageFiltered(
+        imageFilter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
+        child: RetryableNetworkImage(
+          url: coverUrl,
+          fit: BoxFit.cover,
+          cacheWidth: 100,
+          cacheHeight: 100,
+          errorBuilder: (context, error, stackTrace) =>
+              const SizedBox.shrink(),
         ),
       ),
     );

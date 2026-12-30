@@ -12,16 +12,24 @@ import '../models/music_models.dart';
 abstract final class PlayerLyricLogic {
   /// 定位 [position] 所处歌词行下标：空歌词返回 -1，
   /// 第一行之前返回 0，其余返回时间点不晚于进度的最后一行。
+  ///
+  /// 二分查找：逐帧调用（播放节拍/歌词 ticker）不再随歌词行数线性变慢，
+  /// 长歌词（几百行）下从 O(n) 降到 O(log n)。语义与线性扫描逐条等价
+  /// （重复时间戳返回最后一个同时间行）。
   static int activeIndex(List<LyricLine> lyrics, Duration position) {
     if (lyrics.isEmpty) {
       return -1;
     }
+    var lo = 0;
+    var hi = lyrics.length - 1;
     var index = 0;
-    for (var i = 0; i < lyrics.length; i++) {
-      if (position >= lyrics[i].time) {
-        index = i;
+    while (lo <= hi) {
+      final mid = lo + ((hi - lo) >> 1);
+      if (position >= lyrics[mid].time) {
+        index = mid;
+        lo = mid + 1;
       } else {
-        break;
+        hi = mid - 1;
       }
     }
     return index;

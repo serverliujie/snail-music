@@ -244,20 +244,23 @@ class _MarqueeTextState extends State<MarqueeText>
             fit: OverflowBoxFit.deferToChild,
             minWidth: textWidth,
             maxWidth: textWidth,
-            child: AnimatedBuilder(
-              animation: _controller,
-              builder: (context, child) {
-                final offset = _animation?.value ?? 0.0;
-                return Transform.translate(
-                  offset: Offset(offset, 0),
-                  child: child,
-                );
-              },
-              child: Text.rich(
-                widget.textSpan,
-                style: widget.style,
-                maxLines: 1,
-                softWrap: false,
+            // 滚动时每帧 Transform.translate 只在本层重录，不牵连父级图层。
+            child: RepaintBoundary(
+              child: AnimatedBuilder(
+                animation: _controller,
+                builder: (context, child) {
+                  final offset = _animation?.value ?? 0.0;
+                  return Transform.translate(
+                    offset: Offset(offset, 0),
+                    child: child,
+                  );
+                },
+                child: Text.rich(
+                  widget.textSpan,
+                  style: widget.style,
+                  maxLines: 1,
+                  softWrap: false,
+                ),
               ),
             ),
           ),
